@@ -38,8 +38,10 @@ Les ingrédients référencés par `@nom{…}` doivent être connus par leur nom
 alias dans `.gram/ingredients.yaml`. Chaque entrée possède une provenance
 correspondante dans `.gram/ingredient-provenance.yaml`.
 
-Une recette qui utilise `^{120 C}` ne peut déclarer que les modèles Thermomix
-TM5, TM6 ou TM7 ; le TM31 ne possède pas ce palier.
+Le TM31 atteint 120 °C via le réglage Varoma : une recette TM31-compatible
+présente ce réglage comme `^{Varoma}`. `^{120 C}` n’exclut pas le TM31 et n’est
+pas rejeté automatiquement ; la compatibilité TM31 ne se déclare qu’avec une
+source ou un test humain.
 
 ## 3. Compilation et CLI
 
