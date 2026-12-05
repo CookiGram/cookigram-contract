@@ -131,3 +131,52 @@ def test_legacy_benefits_from_is_tolerated_and_other_unknown_fields_are_not():
     assert validate_recipe(_meal_recipe("  completeness: complete\n  benefits_from: {}\n"), contract_version="1.1.0") == []
     errors = validate_recipe(_meal_recipe("  completeness: complete\n  future: true\n"), contract_version="1.1.0")
     assert [(error.code, error.path) for error in errors if error.path.startswith("meal")] == [("forbidden", "meal.future")]
+
+
+EMPTY_STEP_FIXTURES = ROOT / "tests" / "fixtures" / "empty-step"
+
+
+def _empty_steps(path):
+    return [(error.path, error.line) for error in validate_recipe(path) if error.code == "step.empty"]
+
+
+def test_empty_steps_are_rejected_in_base_and_variant_fragments():
+    # 1.2.0: a step needs an instruction. Comments (# lines) are not one; variant
+    # fragments are checked one by one without being assembled with the base.
+    assert _empty_steps(EMPTY_STEP_FIXTURES / "invalid-steps.gram") == [
+        ("steps.prep", 22),
+        ("steps.comment", 24),
+        ("steps.serve", 29),
+        ("variants.four.steps.bake", None),
+        ("variants.four.steps.plate", None),
+    ]
+
+
+def test_steps_with_inline_text_bullets_body_or_parallel_operations_are_not_empty():
+    path = EMPTY_STEP_FIXTURES / "valid-steps.gram"
+    assert validate_recipe(path) == []
+    recipe = parse_recipe(path)
+    assert [step.id for step in recipe.steps] == ["prep", "cook", "mix", "together", "serve"]
+    assert recipe.steps[1].action == "Cuire\nCuire doucement."
+
+
+def test_empty_step_rule_applies_to_every_contract_version_and_to_the_cli(tmp_path, capsys):
+    from cookigram_contract.cli import main
+
+    invalid = EMPTY_STEP_FIXTURES / "invalid-steps.gram"
+    for version in ("1.0.0", "1.1.0", "1.2.0"):
+        assert len([e for e in validate_recipe(invalid, contract_version=version) if e.code == "step.empty"]) == 5
+    content = tmp_path / "content"
+    (content / "recipes").mkdir(parents=True)
+    (content / ".gram").mkdir()
+    for name in ("ingredients.yaml", "ingredient-provenance.yaml"):
+        (content / ".gram" / name).write_text("ingredients: {}\n", encoding="utf-8")
+    (content / "recipes" / "invalid.gram").write_bytes(invalid.read_bytes())
+    assert main(["validate", str(content)]) == 1
+    assert "step.empty" in capsys.readouterr().out
+
+
+def test_meal_composition_stays_enabled_in_later_minor_versions():
+    errors = validate_recipe(_meal_recipe("  completeness: invalid\n"), contract_version="1.2.0")
+    assert [(error.code, error.path) for error in errors if error.path.startswith("meal")] == [("invalid_value", "meal.completeness")]
+    assert validate_recipe(_meal_recipe("  completeness: invalid\n"), contract_version="1.0.0") == []

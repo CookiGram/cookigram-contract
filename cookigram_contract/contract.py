@@ -14,9 +14,11 @@ REQUIRED_OUTPUTS = ("index.html", "manifest.webmanifest", "sw.js", "recipes.json
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
 REQUIRED_FRONTMATTER = ("title", "portions", "prep_time", "total_time", "tags", "source", "author", "image", "image_credit", "scaling")
 MENTION = re.compile(r"@(?P<name>[^@{}\n]+?)\{(?P<quantity>[^{}\n]+)\}")
-HEADING = re.compile(r"^\[(?P<header>[^\]]+)\]\s*$")
+# A Gram heading may carry its instruction on the same line: ``[id | Action] text``.
+HEADING = re.compile(r"^\[(?P<header>[^\]]+)\]\s*(?P<body>.*)$")
 STEP_ID = re.compile(r"^[a-z0-9][a-z0-9-]*$")
-CONTRACT_1_1 = re.compile(r"^1\.1\.\d+$")
+# Meal Composition is opt-in from 1.1.0 and stays enabled in later 1.x minors.
+CONTRACT_1_1 = re.compile(r"^1\.[1-9]\d*\.\d+$")
 MEAL_COMPLETENESS = {"complete", "partial", "component"}
 MEAL_ROLES = {"main", "starch", "vegetable", "sauce"}
 MEAL_NEEDS = {"starch", "vegetable", "sauce"}
@@ -35,6 +37,8 @@ class RecipeStep:
     action: str
     line: int
     ingredients: tuple[IngredientMention, ...]
+    # False when the step has no instruction: no inline text, bullet or body line (1.2.0).
+    has_instruction: bool = True
 
 
 @dataclass(frozen=True)
@@ -73,6 +77,59 @@ def _mentions(text: str, line: int) -> list[IngredientMention]:
     return [IngredientMention(match.group("name").strip(), match.group("quantity").strip(), line) for match in MENTION.finditer(text)]
 
 
+def _parse_steps(lines: list[str], first_line: int) -> list[RecipeStep]:
+    """Split Gram body lines into ``[id | action]`` steps; ``#`` lines are comments."""
+    steps: list[RecipeStep] = []
+    current_id: str | None = None
+    current_action: str | None = None
+    current_line = 0
+    has_instruction = False
+
+    def close() -> None:
+        if current_id is not None:
+            action = current_action or ""
+            steps.append(RecipeStep(current_id, action, current_line, tuple(_mentions(action, current_line)), has_instruction))
+
+    for number, raw in enumerate(lines, first_line):
+        line = raw.strip()
+        heading = HEADING.fullmatch(line)
+        if heading:
+            close()
+            header = heading.group("header").strip()
+            if "|" in header:
+                current_id, current_action = (part.strip() for part in header.split("|", 1))
+            else:
+                current_id, current_action = _slug(header), header
+            body = heading.group("body").strip()
+            if body:
+                current_action = f"{current_action}\n{body}" if current_action else body
+            has_instruction = bool(body)
+            current_line = number
+        elif current_id is not None and line and not line.startswith("#"):
+            has_instruction = True
+            if line.startswith("-"):
+                action = line[1:].strip()
+                current_action = f"{current_action}\n{action}" if current_action else action
+    close()
+    return steps
+
+
+def _variant_fragments(metadata: dict[str, Any]) -> list[tuple[str, str]]:
+    """Return ``(variant id, Gram fragment)`` pairs from variant step changes, unassembled."""
+    fragments: list[tuple[str, str]] = []
+    variants = metadata.get("variants")
+    for variant in variants if isinstance(variants, list) else []:
+        changes = variant.get("steps") if isinstance(variant, dict) else None
+        if not isinstance(changes, dict):
+            continue
+        for kind in ("replace", "before", "after"):
+            mapping = changes.get(kind)
+            for value in mapping.values() if isinstance(mapping, dict) else []:
+                for fragment in value if isinstance(value, list) else [value]:
+                    fragments.append((str(variant.get("id", "")), str(fragment)))
+    return fragments
+
+
 def parse_recipe(source: str | Path, *, source_name: str | None = None) -> Recipe:
     """Parse Gram blocks ``[id | action]`` and ``@ingredient{quantity}``."""
     if isinstance(source, Path):
@@ -94,27 +151,7 @@ def parse_recipe(source: str | Path, *, source_name: str | None = None) -> Recip
         raise RecipeParseError(ValidationError("frontmatter.invalid", source_name, "invalid YAML", 1)) from exc
     if not isinstance(frontmatter, dict):
         raise RecipeParseError(ValidationError("frontmatter.type", source_name, "frontmatter must be a mapping", 1))
-    steps: list[RecipeStep] = []
-    current_id: str | None = None
-    current_action: str | None = None
-    current_line = 0
-    for number, raw in enumerate(lines[end + 1 :], end + 2):
-        line = raw.strip()
-        heading = HEADING.fullmatch(line)
-        if heading:
-            if current_id is not None:
-                steps.append(RecipeStep(current_id, current_action or "", current_line, tuple(_mentions(current_action or "", current_line))))
-            header = heading.group("header").strip()
-            if "|" in header:
-                current_id, current_action = (part.strip() for part in header.split("|", 1))
-            else:
-                current_id, current_action = _slug(header), header
-            current_line = number
-        elif current_id is not None and line.startswith("-"):
-            action = line[1:].strip()
-            current_action = f"{current_action}\n{action}" if current_action else action
-    if current_id is not None:
-        steps.append(RecipeStep(current_id, current_action or "", current_line, tuple(_mentions(current_action or "", current_line))))
+    steps = _parse_steps(lines[end + 1 :], end + 2)
     return Recipe(frontmatter, tuple(steps), source_name)
 
 
@@ -158,9 +195,16 @@ def validate_recipe(recipe: Recipe | str | Path, *, contract_version: str = "1.0
         seen.add(step.id)
         if not step.action.strip():
             errors.append(ValidationError("step.action", f"steps.{step.id}", "action must be non-empty", step.line))
+        if not step.has_instruction:
+            errors.append(ValidationError("step.empty", f"steps.{step.id}", "step needs an instruction: inline text or at least one line", step.line))
         for mention in step.ingredients:
             if not mention.name or not mention.quantity:
                 errors.append(ValidationError("ingredient.mention", f"steps.{step.id}", "ingredient mentions require name and quantity", mention.line))
+    # Variant fragments are parsed one by one, never assembled with the base steps.
+    for variant_id, fragment in _variant_fragments(metadata):
+        for step in _parse_steps(fragment.splitlines(), 1):
+            if not step.has_instruction:
+                errors.append(ValidationError("step.empty", f"variants.{variant_id}.steps.{step.id}", "step needs an instruction: inline text or at least one line"))
     if isinstance(contract_version, str) and CONTRACT_1_1.fullmatch(contract_version):
         errors.extend(_validate_meal(metadata))
     return errors

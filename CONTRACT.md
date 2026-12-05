@@ -29,6 +29,7 @@ Une recette est un fichier UTF-8 composé d’un frontmatter YAML délimité par
 `portions` (entier positif), `prep_time`, `total_time`, `tags` (liste non
 vide), `source`, `author`, `image`, `image_credit` (`author`, `source`,
 `license`) et `scaling`. Une recette doit contenir au moins une étape.
+Chaque étape doit porter une consigne (voir §5.2).
 
 Les champs optionnels `appliances`, `required_equipment`, `spiciness` (entier
 de 0 à 5), `flavors` et `image_generation` sont définis par
@@ -104,3 +105,21 @@ Il n’y a ni migration automatique ni négociation dynamique de capacités.
 
 Les erreurs exposent uniquement un code stable (`invalid_type`, `invalid_value`,
 `required`, `duplicate`, `forbidden`) et un chemin de champ.
+
+### 5.2 Étapes renseignées (1.2.0)
+
+Une étape `[id | Action]` doit porter une consigne : du texte après l’en-tête
+sur la même ligne, une sous-étape `- …` ou `* …`, une opération parallèle
+`|| …` ou une ligne de texte. Une ligne commençant par `#` est un commentaire,
+pas une consigne. Une étape sans consigne est refusée avec le code
+`step.empty` et le chemin `steps.<id>`.
+
+Les fragments d’étapes des variantes (`variants[].steps.replace`, `before`,
+`after`) sont contrôlés un par un, sans être assemblés avec les étapes de
+base ; le chemin est `variants.<variante>.steps.<id>`.
+
+Cette règle est structurelle : elle s’applique quel que soit le paramètre
+`contract_version`, comme l’exigence d’au moins une étape. Le moteur Core
+refusait déjà ces étapes (`ATOMIC_EMPTY_STEP`) ; elle ne rend donc invalide
+aucune recette qu’il acceptait. La validation Meal Composition reste activée
+pour `contract_version` 1.1.x et les versions mineures suivantes de 1.x.
