@@ -180,3 +180,14 @@ def test_meal_composition_stays_enabled_in_later_minor_versions():
     errors = validate_recipe(_meal_recipe("  completeness: invalid\n"), contract_version="1.2.0")
     assert [(error.code, error.path) for error in errors if error.path.startswith("meal")] == [("invalid_value", "meal.completeness")]
     assert validate_recipe(_meal_recipe("  completeness: invalid\n"), contract_version="1.0.0") == []
+
+
+def test_empty_replacement_keeping_the_replaced_step_id_is_rejected(tmp_path):
+    # Documented exception (CONTRACT.md 5.2): Core's ATOMIC_EMPTY_STEP skips variant
+    # steps whose id exists in the base; the contract still rejects them when empty.
+    source = (EMPTY_STEP_FIXTURES / "valid-steps.gram").read_text(encoding="utf-8")
+    same_id = source.replace('cook: "[bake | Cuire au four]\\n- Enfourner."', 'cook: "[cook | Cuire]\\n"')
+    assert same_id != source
+    path = tmp_path / "same-id.gram"
+    path.write_text(same_id, encoding="utf-8")
+    assert _empty_steps(path) == [("variants.four.steps.cook", None)]

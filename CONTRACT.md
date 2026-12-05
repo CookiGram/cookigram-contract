@@ -118,8 +118,26 @@ Les fragments d’étapes des variantes (`variants[].steps.replace`, `before`,
 `after`) sont contrôlés un par un, sans être assemblés avec les étapes de
 base ; le chemin est `variants.<variante>.steps.<id>`.
 
+Un fragment `replace` vide est refusé même lorsqu’il garde l’identifiant de
+l’étape qu’il remplace. C’est le seul cas où Contract est plus strict que le
+contrôle `ATOMIC_EMPTY_STEP` de Core, qui n’examine que les étapes de variante
+dont l’identifiant est absent des étapes de base. Le contrat ne relâche pas la
+règle pour reproduire cette limite : une étape vide reste vide, quel que soit
+son identifiant.
+
 Cette règle est structurelle : elle s’applique quel que soit le paramètre
-`contract_version`, comme l’exigence d’au moins une étape. Le moteur Core
-refusait déjà ces étapes (`ATOMIC_EMPTY_STEP`) ; elle ne rend donc invalide
-aucune recette qu’il acceptait. La validation Meal Composition reste activée
+`contract_version`, comme l’exigence d’au moins une étape (`steps.empty`) et
+d’une action (`step.action`). Ce paramètre active des sémantiques optionnelles
+(Meal Composition), pas les règles de forme.
+
+Elle relève d’une version mineure (1.2.0) au regard de la politique SemVer du
+contrat : elle ne modifie ni la syntaxe Gram, ni les chemins, ni les champs
+obligatoires, ni les artefacts, et l’API Python reste rétrocompatible
+(`RecipeStep.has_instruction` a une valeur par défaut). Elle précise
+l’exigence existante « au moins une étape » : le contrôle de recettes de Core
+(`recipe_check`, code `ATOMIC_EMPTY_STEP`, bloquant même sans
+`--strict-atomic`) refusait déjà ces étapes. Aucune recette qu’il acceptait ne
+devient invalide, au cas documenté ci-dessus près. Un
+consommateur qui épingle 1.1.0 conserve l’ancien comportement : les versions
+publiées sont immuables. La validation Meal Composition reste activée
 pour `contract_version` 1.1.x et les versions mineures suivantes de 1.x.
