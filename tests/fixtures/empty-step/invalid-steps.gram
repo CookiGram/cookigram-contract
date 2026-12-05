@@ -1,0 +1,29 @@
+---
+title: Étapes vides
+portions: 2
+prep_time: 5 min
+total_time: 10 min
+tags: [test]
+source: test
+author: Test
+image: images/placeholder.svg
+image_credit: {author: Test, source: test, license: MIT}
+scaling: {enabled: false, reason: Fixture de validation du contrat.}
+variants:
+- id: four
+  steps:
+    replace:
+      cook: "[bake | Cuire au four]\n"
+    after:
+      cook:
+      - "[rest | Reposer]\n- Laisser reposer."
+      - "[plate | Dresser]\n"
+---
+[prep | Préparer]
+
+[comment | Commentaire]
+## Une note n'est pas une instruction.
+
+[cook | Cuire] Cuire doucement.
+
+[serve | Servir]
