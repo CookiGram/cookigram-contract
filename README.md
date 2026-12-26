@@ -13,7 +13,17 @@ de compatibilité. Il ne contient ni moteur de rendu ni recettes de production.
 python -m cookigram_contract validate examples/minimal-content
 python -m cookigram_contract hash examples/minimal-content
 python -m cookigram_contract verify-output _site
+# Validation explicite des sémantiques 1.x déjà connues, dont Meal Composition :
+python -m cookigram_contract validate examples/minimal-content --contract-version 1.2.0
 ```
+
+Sans `--contract-version`, la validation de corpus conserve exactement les
+règles historiques 1.0.0 (les contrôles structurels restent appliqués).
+Un appel Python `validate_content(root, contract_version="1.2.0")` active
+explicitement les règles Meal Composition existantes. Le paramètre accepte
+une version concrète 1.x.y et rejette une version mal formée ou un autre majeur ;
+il ne négocie ni n'atteste des fonctionnalités d'une version future.
+Les consommateurs doivent qualifier leur corpus avant d'activer cette option.
 
 Le validateur ne modifie jamais le contenu. La spécification complète se
 trouve dans [`CONTRACT.md`](CONTRACT.md), les schémas dans [`schema/`](schema/).

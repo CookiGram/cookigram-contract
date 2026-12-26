@@ -19,6 +19,8 @@ HEADING = re.compile(r"^\[(?P<header>[^\]]+)\]\s*(?P<body>.*)$")
 STEP_ID = re.compile(r"^[a-z0-9][a-z0-9-]*$")
 # Meal Composition is opt-in from 1.1.0 and stays enabled in later 1.x minors.
 CONTRACT_1_1 = re.compile(r"^1\.[1-9]\d*\.\d+$")
+# Explicit corpus validation selects known 1.x semantics, never a new major.
+CONTENT_CONTRACT_1_X = re.compile(r"1\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)")
 MEAL_COMPLETENESS = {"complete", "partial", "component"}
 MEAL_ROLES = {"main", "starch", "vegetable", "sauce"}
 MEAL_NEEDS = {"starch", "vegetable", "sauce"}
@@ -286,7 +288,23 @@ def content_sha(root: Path) -> str:
     return digest.hexdigest()
 
 
-def validate_content(root: Path, allow_empty: bool = False) -> list[str]:
+def _content_contract_version(version: str) -> str:
+    if not isinstance(version, str) or not CONTENT_CONTRACT_1_X.fullmatch(version):
+        raise ValueError("contract_version must be a concrete 1.x.y version")
+    return version
+
+
+def validate_content(
+    root: Path, allow_empty: bool = False, *, contract_version: str = "1.0.0"
+) -> list[str]:
+    """Validate the corpus using the explicitly requested known 1.x semantics.
+
+    Defaults to the historical 1.0.0 rules, just like validate_recipe.
+    An explicit later 1.x minor enables the existing Meal Composition checks;
+    it does not attest support for future schema features. Reject malformed or
+    incompatible versions before reading any content.
+    """
+    version = _content_contract_version(contract_version)
     errors: list[str] = []
     recipes = sorted((root / "recipes").glob("*.gram")) if (root / "recipes").is_dir() else []
     if not recipes and not allow_empty:
@@ -299,7 +317,7 @@ def validate_content(root: Path, allow_empty: bool = False) -> list[str]:
         errors.append(".gram/ingredient-provenance.yaml: required when recipes exist")
     for recipe in recipes:
         try:
-            errors.extend(validate_recipe(recipe))
+            errors.extend(validate_recipe(recipe, contract_version=version))
         except (OSError, UnicodeError) as exc:
             errors.append(ValidationError("recipe.read", recipe.as_posix(), str(exc)))
     return errors
